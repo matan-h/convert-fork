@@ -32,8 +32,7 @@ jobs:
         with:
           name: htmltoexe-prebuilt
           path: |
-            prebuilt/
-            built/htmltoexe/
+            prebuilt/htmltoexe.tar.gz
 
       # - name: Check prebuilts are uploaded and adopted
       #   run: bun run build:upload --check
