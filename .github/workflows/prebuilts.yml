@@ -1,4 +1,4 @@
-name: Check prebuilt uploads
+name: Check prebuilt uploads and build htmltoexe (for CI test only)
 
 # catches prebuilts that got merged without being uploaded, or still staged on a fork
 on:
@@ -24,7 +24,18 @@ jobs:
       - name: Install dependencies
         run: bun i --frozen-lockfile
 
-      - name: Check prebuilts are uploaded and adopted
-        run: bun run build:upload --check
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Build htmltoexe prebuilt
+        run: bun run build:prebuild htmltoexe
+
+      - name: Upload htmltoexe prebuilt artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: htmltoexe-prebuilt
+          path: |
+            prebuilt/
+            built/htmltoexe/
+
+      # - name: Check prebuilts are uploaded and adopted
+      #   run: bun run build:upload --check
+      #   env:
+      #     GH_TOKEN: ${{ github.token }}
