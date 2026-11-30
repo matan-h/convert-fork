@@ -106,7 +106,7 @@ export default [
   {
     name: "htmltoexe",
     prebuild: "build.sh",
-    toolchains: ["llvm-mingw",],
+    toolchains: ["llvm-mingw"],
   },
   {
     name: "libopenmpt",

@@ -2,7 +2,7 @@ import type { RequirementsConfig } from "scripts/build/types";
 
 // the libraries ffmpeg links against
 export default [
- {
+  {
     name: "webview",
     url: "https://github.com/webview/webview/archive/refs/tags/0.12.0.tar.gz",
     hash: ["sha256", "e2c8d0bed3fcd13e624074448b7d3b1d0b0d03546a15839f17ee0013f2cba1db"],
