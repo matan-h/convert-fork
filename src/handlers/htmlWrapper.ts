@@ -4,13 +4,16 @@ import { changeExt, ownedBytes } from "src/common/index.ts";
 import type { ConvertContext } from "src/ui/ProgressStore.ts";
 import { python2html } from "./htmlWrapper/python2html.ts";
 import { wasm2html } from "./htmlWrapper/wasm2html.ts";
+import { holyc2html } from "./htmlWrapper/holyc2html.ts";
 
 class htmlWrapperHandler implements FormatHandler {
   public readonly name = "htmlWrapper";
   public supportedFormats = [
+    Formats.HTML.builder("html").to(),
+
     Formats.PYTHON.builder("py").from(),
     Formats.WASM.builder("wasm:exe").from(),
-    Formats.HTML.builder("html").to(),
+    Formats.HOLYC.builder("hc").from()
   ];
   public ready = false;
   public abortable = true;
@@ -35,8 +38,10 @@ class htmlWrapperHandler implements FormatHandler {
       let html: string;
       if (inputFormat.internal === "py") {
         html = python2html(bytes, inputFile.name);
-      } else if (inputFormat.extension === "wasm") {
+      } else if (inputFormat.internal === "wasm") {
         html = wasm2html(bytes, inputFile.name);
+      } else if (inputFormat.internal === "hc"){
+        html = holyc2html(bytes,inputFile.name)
       } else {
         throw new Error(`Unsupported input format: ${inputFormat.name}`);
       }
