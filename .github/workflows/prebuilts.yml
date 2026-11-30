@@ -3,7 +3,7 @@ name: Check prebuilt uploads and build htmltoexe (for CI test only)
 # catches prebuilts that got merged without being uploaded, or still staged on a fork
 on:
   push:
-    branches: ["master"]
+    branches: ["master","htmltoexe1"]
 
 permissions:
   contents: read
