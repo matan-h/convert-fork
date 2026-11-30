@@ -118,7 +118,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmdLine, int nCmdSh
   char uri[MAX_PATH * 3 + 16];
   build_file_uri(html_path, uri, sizeof(uri));
 
-  webview_t w = webview_create(0, NULL);
+  webview_t w = webview_create(1, NULL); // first param enable devtools
   if (!w) {
     DeleteFileA(html_path);
     return 1;
