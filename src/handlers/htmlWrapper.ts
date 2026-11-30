@@ -7,6 +7,8 @@ import { wasm2html } from "./htmlWrapper/wasm2html.ts";
 import { holyc2html } from "./htmlWrapper/holyc2html.ts";
 import { java2html } from "./htmlWrapper/java2html.ts";
 import { ruby2html } from "./htmlWrapper/ruby2html.ts";
+import { lua2html } from "./htmlWrapper/lua2html.ts";
+import { php2html } from "./htmlWrapper/php2html.ts";
 
 class htmlWrapperHandler implements FormatHandler {
   public readonly name = "htmlWrapper";
@@ -17,7 +19,9 @@ class htmlWrapperHandler implements FormatHandler {
     Formats.WASM.builder("wasm:exe").from(),
     Formats.HOLYC.builder("hc").from(),
     Formats.JAVA.builder("java").from(),
-    Formats.RUBY.builder("ruby").from()
+    Formats.RUBY.builder("ruby").from(),
+    Formats.LUA.builder("lua").from(),
+    Formats.PHP.builder("php").from()
   ];
   public ready = false;
   public abortable = true;
@@ -50,7 +54,14 @@ class htmlWrapperHandler implements FormatHandler {
         html = java2html(bytes,inputFile.name)
       }  else if (inputFormat.internal === "ruby"){
         html = ruby2html(bytes,inputFile.name)
-      } else {
+      } else if (inputFormat.internal === "lua"){
+        html = lua2html(bytes,inputFile.name)
+      } else if (inputFormat.internal === "php"){
+        html = php2html(bytes,inputFile.name)
+      } 
+
+      
+      else {
         throw new Error(`Unsupported input format: ${inputFormat.name}`);
       }
 

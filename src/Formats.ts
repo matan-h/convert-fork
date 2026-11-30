@@ -152,8 +152,10 @@ const Formats = {
   HOLYC: new FormatDefinition("HolyC Source File", "hc", "hc", "text/x-holyc", Category.CODE),
   JAVA: new FormatDefinition("JAVA Source File", "java", "java", "text/x-java", Category.CODE),
   RUBY: new FormatDefinition("RUBY Source File", "ruby", "rb", "text/x-ruby", Category.CODE),
-
+  LUA: new FormatDefinition("Lua Source File", "lua", "lua", "text/x-lua", Category.CODE),
   GO: new FormatDefinition("Go Source File", "go", "go", "text/x-go", Category.CODE),
+  PHP: new FormatDefinition("PHP Source File", "php", "php", "text/x-php", Category.CODE),
+
   RUST: new FormatDefinition("Rust Source File", "rs", "rs", "text/rust", Category.CODE),
   ASM: new FormatDefinition("Assembly Source File", "asm", "s", "text/x-asm", Category.CODE),
   // code - assembly per target, linux and windows differ in object format and calling convention
