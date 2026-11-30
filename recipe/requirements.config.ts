@@ -147,4 +147,9 @@ export default [
     prebuild: "build.sh",
     toolchains: ["emscripten", "ninja"],
   },
+  {
+    name: "pyodide-core",
+    url: "https://github.com/pyodide/pyodide/releases/download/314.0.8/pyodide-core-314.0.8.tar.bz2",
+    hash: ["sha256", "ff3e5f9d9bc8e98ff30b99515535fc24d375994f47a978c61975d653e162ca37"],
+  },
 ] satisfies RequirementsConfig;

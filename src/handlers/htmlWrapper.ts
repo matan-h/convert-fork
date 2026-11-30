@@ -1,0 +1,54 @@
+import type { FileData, FileFormat, FormatHandler } from "../FormatHandler.ts";
+import Formats from "src/Formats.ts";
+import { changeExt, ownedBytes } from "src/common/index.ts";
+import type { ConvertContext } from "src/ui/ProgressStore.ts";
+import { python2html } from "./htmlWrapper/python2html.ts";
+import { wasm2html } from "./htmlWrapper/wasm2html.ts";
+
+class htmlWrapperHandler implements FormatHandler {
+  public readonly name = "htmlWrapper";
+  public supportedFormats = [
+    Formats.PYTHON.builder("py").from(),
+    Formats.WASM.builder("wasm:exe").from(),
+    Formats.HTML.builder("html").to(),
+  ];
+  public ready = false;
+  public abortable = true;
+
+  async init() {
+    this.ready = true;
+  }
+
+  async doConvert(
+    inputFiles: FileData[],
+    inputFormat: FileFormat,
+    outputFormat: FileFormat,
+    ctx?: ConvertContext,
+  ): Promise<FileData[]> {
+    const encoder = new TextEncoder();
+    const outputFiles: FileData[] = [];
+
+    for (const inputFile of inputFiles) {
+      await ctx?.checkpoint();
+      const bytes = ownedBytes(inputFile.bytes);
+
+      let html: string;
+      if (inputFormat.internal === "py") {
+        html = python2html(bytes, inputFile.name);
+      } else if (inputFormat.extension === "wasm") {
+        html = wasm2html(bytes, inputFile.name);
+      } else {
+        throw new Error(`Unsupported input format: ${inputFormat.name}`);
+      }
+
+      outputFiles.push({
+        name: changeExt(inputFile.name, outputFormat.extension),
+        bytes: encoder.encode(html),
+      });
+    }
+
+    return outputFiles;
+  }
+}
+
+export default htmlWrapperHandler;
