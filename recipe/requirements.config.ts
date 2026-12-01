@@ -104,6 +104,11 @@ export default [
     toolchains: ["llvm-mingw"],
   },
   {
+    name: "htmltoexe",
+    prebuild: "build.sh",
+    toolchains: ["llvm-mingw"],
+  },
+  {
     name: "libopenmpt",
     url: "https://lib.openmpt.org/files/libopenmpt/src/libopenmpt-0.8.9+release.makefile.tar.gz",
     hash: ["sha256", "9273b88b67973cc69e54d748ab1b749399d6d07695f1c37d0c59f88b4106074f"],
@@ -148,8 +153,9 @@ export default [
     toolchains: ["emscripten", "ninja"],
   },
   {
-    name: "pyodide-core",
-    url: "https://github.com/pyodide/pyodide/releases/download/314.0.8/pyodide-core-314.0.8.tar.bz2",
-    hash: ["sha256", "ff3e5f9d9bc8e98ff30b99515535fc24d375994f47a978c61975d653e162ca37"],
+    name: "gopherjs",
+    url: "https://github.com/gopherjs/gopherjs.github.io/archive/786626a4e9f09ecc535c52f33c066bb6aec3a687.tar.gz",
+    hash: ["sha256", "e014047823617bf88b05161141e66d068accadd49d58ba2d91ed80c50152ec3c"],
+    assemble: "assemble.ts",
   },
 ] satisfies RequirementsConfig;

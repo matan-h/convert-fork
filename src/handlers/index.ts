@@ -49,6 +49,7 @@ const HANDLERS = {
   flo: {},
   cgbiToPng: {},
   batToExe: {},
+  htmlToExe: {},
   turbowarp: {},
   textEncoding: {},
   libopenmpt: {},
@@ -99,8 +100,8 @@ const HANDLERS = {
   azw3: {},
   wavebreak: {},
   gdlvl: {},
-  pbf: {},
   imageToIcs: {},
+  gopherJs: {},
 } as const;
 
 // handlers can only be named things listed above
