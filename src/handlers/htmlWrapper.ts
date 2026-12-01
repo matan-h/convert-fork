@@ -9,6 +9,7 @@ import { java2html } from "./htmlWrapper/java2html.ts";
 import { ruby2html } from "./htmlWrapper/ruby2html.ts";
 import { lua2html } from "./htmlWrapper/lua2html.ts";
 import { php2html } from "./htmlWrapper/php2html.ts";
+import { go2html } from "./htmlWrapper/go2html.ts";
 
 class htmlWrapperHandler implements FormatHandler {
   public readonly name = "htmlWrapper";
@@ -21,7 +22,8 @@ class htmlWrapperHandler implements FormatHandler {
     Formats.JAVA.builder("java").from(),
     Formats.RUBY.builder("ruby").from(),
     Formats.LUA.builder("lua").from(),
-    Formats.PHP.builder("php").from()
+    Formats.PHP.builder("php").from(),
+    Formats.GO.builder("go").from(),
   ];
   public ready = false;
   public abortable = true;
@@ -48,18 +50,19 @@ class htmlWrapperHandler implements FormatHandler {
         html = python2html(bytes, inputFile.name);
       } else if (inputFormat.internal === "wasm") {
         html = wasm2html(bytes, inputFile.name);
-      } else if (inputFormat.internal === "hc"){
-        html = holyc2html(bytes,inputFile.name)
-      } else if (inputFormat.internal === "java"){
-        html = java2html(bytes,inputFile.name)
-      }  else if (inputFormat.internal === "ruby"){
-        html = ruby2html(bytes,inputFile.name)
-      } else if (inputFormat.internal === "lua"){
-        html = lua2html(bytes,inputFile.name)
-      } else if (inputFormat.internal === "php"){
-        html = php2html(bytes,inputFile.name)
-      } 
-
+      } else if (inputFormat.internal === "hc") {
+        html = holyc2html(bytes, inputFile.name);
+      } else if (inputFormat.internal === "java") {
+        html = java2html(bytes, inputFile.name);
+      } else if (inputFormat.internal === "ruby") {
+        html = ruby2html(bytes, inputFile.name);
+      } else if (inputFormat.internal === "lua") {
+        html = lua2html(bytes, inputFile.name);
+      } else if (inputFormat.internal === "php") {
+        html = php2html(bytes, inputFile.name);
+      } else if (inputFormat.internal === "go") {
+        html = await go2html(bytes, inputFile.name);
+      }
       
       else {
         throw new Error(`Unsupported input format: ${inputFormat.name}`);
