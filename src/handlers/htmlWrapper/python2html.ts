@@ -30,8 +30,7 @@ function detectsTurtle(source: string): boolean {
   return (
     /(?:^|\n)[ \t]*import\s+(?:[\w.]+,\s*)*turtle(?:\s+as\s+\w+|\s*(?:#|$|\n|,))/m.test(
       codeWithoutComments,
-    ) ||
-    /(?:^|\n)[ \t]*from\s+turtle(?:\.[\w.]+)?\s+import\s+/m.test(codeWithoutComments)
+    ) || /(?:^|\n)[ \t]*from\s+turtle(?:\.[\w.]+)?\s+import\s+/m.test(codeWithoutComments)
   );
 }
 

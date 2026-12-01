@@ -1,5 +1,4 @@
-const RUBY_WASM_ESM_URL =
-  "https://cdn.jsdelivr.net/npm/@ruby/wasm-wasi@2.8.1/dist/browser/+esm";
+const RUBY_WASM_ESM_URL = "https://cdn.jsdelivr.net/npm/@ruby/wasm-wasi@2.8.1/dist/browser/+esm";
 const RUBY_WASM_BINARY_URL =
   "https://cdn.jsdelivr.net/npm/@ruby/3.4-wasm-wasi@2.8.1/dist/ruby.wasm";
 

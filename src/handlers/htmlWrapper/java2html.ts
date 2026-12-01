@@ -1,7 +1,6 @@
 const JAVA_WASM_SCRIPT_URL =
   "https://cdn.jsdelivr.net/npm/@live-codes/java-wasm/dist/java-wasm.iife.js";
-const JAVA_WASM_DIST_BASE =
-  "https://cdn.jsdelivr.net/npm/@live-codes/java-wasm/dist";
+const JAVA_WASM_DIST_BASE = "https://cdn.jsdelivr.net/npm/@live-codes/java-wasm/dist";
 
 function bytesToBase64(bytes: Uint8Array): string {
   let bin = "";

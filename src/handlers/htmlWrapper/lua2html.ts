@@ -1,5 +1,4 @@
-const WASMOON_ESM_URL =
-  "https://cdn.jsdelivr.net/npm/wasmoon@1.16.0/+esm";
+const WASMOON_ESM_URL = "https://cdn.jsdelivr.net/npm/wasmoon@1.16.0/+esm";
 
 function bytesToBase64(bytes: Uint8Array): string {
   let bin = "";
