@@ -359,13 +359,21 @@ class RustHandler implements FormatHandler {
     );
 
     ctx?.log("Creating WASIFarm...");
+
+const rootContents = new Map<string, File | Directory>([
+  ["work", new Directory(workContents)],
+  ["sysroot", new Directory(sysrootContents)],
+  ["tmp", new Directory(new Map())],
+]);
+
 const farm = new WASIFarm(
   new OpenFile(new File(new Uint8Array())),
   createLineLogger(ctx, "debug", stdout),
   createLineLogger(ctx, "error", stderr),
-  [workDirectory, sysrootDirectory],
+  [new PreopenDirectory("/", rootContents)],
   { allocator_size: 100 * 1024 * 1024 },
 );
+
 ctx?.log("After WASIFarm constructor");
 
 const args = [
@@ -464,6 +472,31 @@ try {
       reject(error);
     }
   });
+  if (exitCode !== 0) {
+  const diagnostics = decoder.decode(new Uint8Array(stderr));
+  throw new Error(
+    `rustc exited with code ${exitCode}:\n${
+      diagnostics || "No compiler diagnostics."
+    }`,
+  );
+}
+
+const output = workContents.get(outputName);
+if (!(output instanceof File)) {
+  const diagnostics = decoder.decode(new Uint8Array(stderr));
+  throw new Error(
+    `rustc exited successfully but did not create /work/${outputName}:\n${
+      diagnostics || "No compiler diagnostics."
+    }`,
+  );
+}
+
+if (output.data.byteLength === 0) {
+  throw new Error("rustc produced an empty executable.");
+}
+
+return ownedBytes(output.data);
+
 
   // Check exitCode and output file here.
 } finally {

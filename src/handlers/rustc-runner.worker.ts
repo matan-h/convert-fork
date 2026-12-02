@@ -30,7 +30,7 @@ globalThis.onmessage = async (event: MessageEvent<Input>) => {
     });
 
     postStage("constructing WASIFarmAnimal");
-    animal = new WASIFarmAnimal(wasiRef, args, [], {
+    animal = new WASIFarmAnimal(wasiRef, args, ["TMPDIR=/tmp", "TMP=/tmp", "TEMP=/tmp"], {
       can_thread_spawn: true,
       thread_spawn_worker_url: new URL(
         rustThreadWorkerUrl,
