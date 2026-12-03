@@ -22,9 +22,12 @@ import {
   WASIFarm,
 } from "@oligami/browser_wasi_shim-threads";
 
-import rustcWasmUrl from "built/rust-wasm/rustc/rustc_opt.wasm?url";
+import rustcWasmGzUrl from "built/rust-wasm/rustc_opt.wasm.gz?url";
+
 import rustWorkerUrl from "./rust/rustc-runner.worker.ts?worker&url";
 
+import { parseTar } from "nanotar";
+import { fetchGzip } from "src/common/gzip.ts";
 
 type TargetKey = "wasm32-wasip1" | "x86_64-unknown-linux-musl";
 
@@ -44,17 +47,15 @@ const TARGETS: Record<string, TargetSpec> = {
   },
 };
 
-// Vite emits URLs for the files extracted by the build script.
-// The contents themselves are fetched lazily when a target is selected.
-const SYSROOT_ASSETS = import.meta.glob(
-  "/built/rust-wasm/sysroots/**/*",
+const SYSROOT_TAR_URLS = import.meta.glob<string>(
+  "/built/rust-wasm/sysroots/*.tar.gz",
   {
     eager: true,
     query: "?url",
     import: "default",
   },
-) as Record<string, string>;
-console.error(SYSROOT_ASSETS)
+);
+
 // The memory minimum is based on the existing rustc memory
 // configuration. Keep this consistent with the compiler module.
 const MEMORY_CONFIG = {
@@ -139,75 +140,50 @@ async function loadSysroot(
   triple: TargetKey,
   ctx?: ConvertContext
 ): Promise<Map<string, File | Directory>> {
-  const marker = `/sysroots/${triple}/`;
+  const url = SYSROOT_TAR_URLS[`/built/rust-wasm/sysroots/${triple}.tar.gz`];
 
-  ctx?.log(`Resolving sysroot assets for ${triple}...`);
+  ctx?.log(`Resolving sysroot archive for ${triple}...`);
 
-  const assets = Object.entries(SYSROOT_ASSETS)
-    .map(([path, url]) => {
-      const normalized = path.replaceAll("\\", "/");
-      const index = normalized.indexOf(marker);
-
-      if (index === -1) return undefined;
-
-      const relativePath = normalized.slice(index + marker.length);
-      if (!relativePath.length) return undefined;
-
-      const sysrootPath = relativePath.startsWith("lib/rustlib/")
-        ? relativePath
-        : `lib/rustlib/${triple}/lib/${relativePath}`;
-
-      return {
-        path: sysrootPath,
-        url,
-      };
-    })
-    .filter(
-      (asset): asset is { path: string; url: string } =>
-        asset !== undefined,
-    );
-  ctx?.log(`Found ${assets.length} sysroot entries for ${triple}.`);
-
-  if (!assets.length) {
-    ctx?.log(`No build assets found for sysroot ${triple}`, "error");
+  if (!url) {
+    ctx?.log(`No sysroot archive found for ${triple}`, "error");
     throw new Error(
-      `No build assets found for sysroot ${triple}. ` +
-      "Check the Vite asset glob and build output.",
+      `No sysroot archive found for ${triple}. ` +
+      `Expected /built/rust-wasm/sysroots/${triple}.tar.gz.`,
     );
   }
 
-  const tree: FsTree = new Map();
-  let completed = 0;
-
-  ctx?.log(`Fetching ${assets.length} sysroot files for ${triple}...`);
-
-  await Promise.all(
-    assets.map(async ({ path, url }) => {
-      const response = await fetch(url);
-
-      if (!response.ok) {
-        ctx?.log(`Failed fetching ${path} (${response.status})`, "error");
-        throw new Error(
-          `Failed to load sysroot file ${path}: ${response.status}`,
-        );
-      }
-
-      const bytes = new Uint8Array(await response.arrayBuffer());
-      insertFile(tree, path, new File(bytes));
-
-      completed += 1;
-      if (completed === assets.length || completed % 10 === 0) {
-        ctx?.log(`Fetched ${completed}/${assets.length} sysroot files (${triple}).`);
-      }
-    }),
-  );
-
-  if (!assets.some(({ path }) => path.endsWith(".rlib"))) {
-    ctx?.log(`Missing .rlib files in sysroot for ${triple}`, "error");
+  ctx?.log(`Fetching and decompressing sysroot archive for ${triple}...`);
+  const response = await fetchGzip(url);
+  if (!response.ok) {
+    ctx?.log(`Failed fetching sysroot archive (${response.status})`, "error");
     throw new Error(
-      `Invalid sysroot layout for ${triple}. ` +
-      `Expected .rlib files under /built/rust-wasm/sysroots/${triple}/.`,
+      `Failed to load sysroot archive for ${triple}: ${response.status}`,
     );
+  }
+
+  const entries = parseTar(await response.arrayBuffer());
+  const tree: FsTree = new Map();
+  let fileCount = 0;
+
+  for (const item of entries) {
+    if (item.type !== "file") continue;
+
+    const normalized = item.name.replaceAll("\\", "/").replace(/^\.?\//, "");
+    if (!normalized) continue;
+
+    const sysrootPath = normalized.startsWith("lib/rustlib/")
+      ? normalized
+      : `lib/rustlib/${triple}/lib/${normalized}`;
+
+    insertFile(tree, sysrootPath, new File(ownedBytes(item.data ?? new Uint8Array())));
+    fileCount += 1;
+  }
+
+  ctx?.log(`Extracted ${fileCount} sysroot files for ${triple}.`);
+
+  if (fileCount === 0) {
+    ctx?.log(`Empty sysroot archive for ${triple}`, "error");
+    throw new Error(`Sysroot archive for ${triple} contained no files.`);
   }
 
   ctx?.log(`Materializing virtual sysroot directory for ${triple}...`);
@@ -264,23 +240,13 @@ class RustHandler implements FormatHandler {
 
   #getRustcModule(ctx?: ConvertContext): Promise<WebAssembly.Module> {
     if (!this.#rustcModule) {
-      ctx?.log("Fetching and compiling rustc_opt.wasm...");
+      ctx?.log("Fetching, decompressing, and compiling rustc_opt.wasm.gz...");
 
       this.#rustcModule = (async () => {
-        const response = await fetch(rustcWasmUrl);
-
-        if (!response.ok) {
-          ctx?.log(`Failed to load rustc WASM (${response.status})`, "error");
-          throw new Error(
-            `Failed to load rustc WASM: ${response.status}`,
-          );
-        }
-
-        ctx?.log("Downloaded rustc_opt.wasm, compiling WebAssembly.Module...");
-        const mod = await WebAssembly.compile(
-          await response.arrayBuffer(),
+        const mod = await WebAssembly.compileStreaming(
+          fetchGzip(rustcWasmGzUrl, "application/wasm"),
         );
-        ctx?.log("Compiled rustc_opt.wasm successfully.");
+        ctx?.log("Compiled rustc_opt.wasm.gz successfully.");
         return mod;
       })().catch((error: unknown) => {
         ctx?.log(`rustc WASM load/compile failed: ${String(error)}`, "error");
