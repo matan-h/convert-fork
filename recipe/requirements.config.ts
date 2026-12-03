@@ -159,8 +159,8 @@ export default [
     assemble: "assemble.ts",
   },
   {
-  name: "rust-wasm",
-  assemble: "assemble.ts",
-  optional: true,
-},
+    name: "rust-wasm",
+    assemble: "assemble.ts",
+    optional: true,
+  },
 ] satisfies RequirementsConfig;

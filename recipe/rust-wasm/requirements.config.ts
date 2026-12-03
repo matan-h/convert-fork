@@ -19,5 +19,4 @@ export default [
     url: `${BASE_RELEASE_URL}/wasm32-wasip1.tar.gz`,
     hash: ["sha256", "a660c3c68ce778d9842646c8921cfa81ad316f5568c7896e7dc5dd50c6d8d0f4"],
   },
-  
 ] satisfies RequirementsConfig;
