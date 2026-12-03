@@ -3,7 +3,6 @@ import Formats from "src/Formats.ts";
 import type {
   FileData,
   FileFormat,
-  FormatDefinition,
   FormatHandler,
 } from "../FormatHandler.ts";
 
@@ -25,73 +24,16 @@ import {
 import rustcWasmGzUrl from "built/rust-wasm/rustc_opt.wasm.gz?url";
 
 import rustWorkerUrl from "./rust/rustc-runner.worker.ts?worker&url";
+import wasmSysrootTarGzUrl from "built/rust-wasm/sysroots/wasm32-wasip1.tar.gz?url";
 
 import { parseTar } from "nanotar";
 import { fetchGzip } from "src/common/gzip.ts";
 
-type TargetKey = "wasm32-wasip1" | "x86_64-unknown-linux-musl";
-
-type TargetSpec = {
-  triple: TargetKey;
-  format: FormatDefinition;
-};
-
-const TARGETS: Record<string, TargetSpec> = {
-  wasm: {
-    triple: "wasm32-wasip1",
-    format: Formats.WASM,
-  },
-  "x86-64-linux": {
-    triple: "x86_64-unknown-linux-musl",
-    format: Formats.ELF,
-  },
-};
-
-const SYSROOT_TAR_URLS = import.meta.glob<string>(
-  "/built/rust-wasm/sysroots/*.tar.gz",
-  {
-    eager: true,
-    query: "?url",
-    import: "default",
-  },
-);
-
-// The memory minimum is based on the existing rustc memory
-// configuration. Keep this consistent with the compiler module.
-const MEMORY_CONFIG = {
-  initial: 399,
-  maximum: 16384,
-} as const;
 
 type FsTree = Map<string, File | FsTree>;
+type FsDir = Map<string, File | Directory>
 
-const encoder = new TextEncoder();
 const decoder = new TextDecoder();
-
-function createSharedMemory(ctx?: ConvertContext): WebAssembly.Memory {
-  ctx?.log("Checking cross-origin isolation and SharedArrayBuffer...");
-
-  if (
-    typeof SharedArrayBuffer === "undefined" ||
-    !globalThis.crossOriginIsolated
-  ) {
-    ctx?.log("Missing cross-origin isolation or SharedArrayBuffer", "error");
-    throw new Error(
-      "Rust compilation requires cross-origin isolation. " +
-      "Configure COOP and COEP headers to enable SharedArrayBuffer.",
-    );
-  }
-
-  ctx?.log(
-    `Allocating shared WebAssembly.Memory (initial: ${MEMORY_CONFIG.initial}, max: ${MEMORY_CONFIG.maximum})...`,
-  );
-
-  return new WebAssembly.Memory({
-    initial: MEMORY_CONFIG.initial,
-    maximum: MEMORY_CONFIG.maximum,
-    shared: true,
-  });
-}
 
 
 function insertFile(
@@ -136,29 +78,14 @@ function materializeDirectory(
   return contents;
 }
 
-async function loadSysroot(
-  triple: TargetKey,
-  ctx?: ConvertContext
-): Promise<Map<string, File | Directory>> {
-  const url = SYSROOT_TAR_URLS[`/built/rust-wasm/sysroots/${triple}.tar.gz`];
-
-  ctx?.log(`Resolving sysroot archive for ${triple}...`);
-
-  if (!url) {
-    ctx?.log(`No sysroot archive found for ${triple}`, "error");
-    throw new Error(
-      `No sysroot archive found for ${triple}. ` +
-      `Expected /built/rust-wasm/sysroots/${triple}.tar.gz.`,
-    );
-  }
-
-  ctx?.log(`Fetching and decompressing sysroot archive for ${triple}...`);
-  const response = await fetchGzip(url);
+async function loadWasmSysroot(
+  ctx?: ConvertContext,
+): Promise<FsDir> {
+  ctx?.log("Fetching and decompressing wasm32-wasip1 sysroot...");
+  const response = await fetchGzip(wasmSysrootTarGzUrl);
   if (!response.ok) {
     ctx?.log(`Failed fetching sysroot archive (${response.status})`, "error");
-    throw new Error(
-      `Failed to load sysroot archive for ${triple}: ${response.status}`,
-    );
+    throw new Error(`Failed to load wasm32-wasip1 sysroot: ${response.status}`);
   }
 
   const entries = parseTar(await response.arrayBuffer());
@@ -173,25 +100,25 @@ async function loadSysroot(
 
     const sysrootPath = normalized.startsWith("lib/rustlib/")
       ? normalized
-      : `lib/rustlib/${triple}/lib/${normalized}`;
+      : `lib/rustlib/wasm32-wasip1/lib/${normalized}`;
 
-    insertFile(tree, sysrootPath, new File(ownedBytes(item.data ?? new Uint8Array())));
+    insertFile(
+      tree,
+      sysrootPath,
+      new File(ownedBytes(item.data ?? new Uint8Array())),
+    );
     fileCount += 1;
   }
 
-  ctx?.log(`Extracted ${fileCount} sysroot files for ${triple}.`);
-
   if (fileCount === 0) {
-    ctx?.log(`Empty sysroot archive for ${triple}`, "error");
-    throw new Error(`Sysroot archive for ${triple} contained no files.`);
+    ctx?.log("Empty wasm32-wasip1 sysroot archive", "error");
+    throw new Error("wasm32-wasip1 sysroot archive contained no files.");
   }
 
-  ctx?.log(`Materializing virtual sysroot directory for ${triple}...`);
-  const dir = materializeDirectory(tree);
-  ctx?.log(`Sysroot ready for ${triple}.`);
-
-  return dir;
+  ctx?.log(`Extracted ${fileCount} sysroot files.`);
+  return materializeDirectory(tree);
 }
+
 function createSeekableStdio(
   ctx: ConvertContext | undefined,
   level: "debug" | "error",
@@ -227,45 +154,13 @@ function createSeekableStdio(
   return { fd: base, flush };
 }
 
-function createLineLogger(
-  ctx: ConvertContext | undefined,
-  level: "debug" | "error",
-  sink: number[],
-) {
-  let pending = "";
-
-  const logger = new ConsoleStdout((buffer) => {
-    sink.push(...buffer);
-    pending += decoder.decode(new Uint8Array(buffer), { stream: true });
-
-    const lines = pending.split("\n");
-    pending = lines.pop() ?? "";
-
-    for (const line of lines) {
-      if (line.length > 0) ctx?.log(line, level);
-    }
-  });
-
-  const flush = () => {
-    pending += decoder.decode(new Uint8Array(), { stream: false });
-    if (pending.length > 0) {
-      ctx?.log(pending, level);
-      pending = "";
-    }
-  };
-
-  return { logger, flush };
-}
-
 class RustHandler implements FormatHandler {
   public readonly name = "rust";
 
   public supportedFormats = [
     Formats.RUST.builder("rs").from(),
+    Formats.WASM.builder("wasm:exe").to(),
 
-    ...Object.entries(TARGETS).map(([key, target]) =>
-      target.format.builder(`${key}:exe`).to(),
-    ),
   ];
 
   public ready = false;
@@ -273,10 +168,7 @@ class RustHandler implements FormatHandler {
 
   #rustcModule?: Promise<WebAssembly.Module>;
 
-  #sysroots = new Map<
-    TargetKey,
-    Promise<Map<string, File | Directory>>
-  >();
+  #sysroot?: Promise<FsDir>
 
   async init(): Promise<void> {
     this.ready = true;
@@ -305,212 +197,169 @@ class RustHandler implements FormatHandler {
   }
 
   #getSysroot(
-    triple: TargetKey,ctx?: ConvertContext,
-  ): Promise<Map<string, File | Directory>> {
-    let promise = this.#sysroots.get(triple);
-
-    if (!promise) {
-      promise = loadSysroot(triple, ctx).catch((error: unknown) => {
-        this.#sysroots.delete(triple);
+    ctx?: ConvertContext,
+  ): Promise<FsDir> {
+    if (!this.#sysroot) {
+      this.#sysroot = loadWasmSysroot(ctx).catch((error: unknown) => {
+        this.#sysroot = undefined;
         throw error;
       });
-
-      this.#sysroots.set(triple, promise);
     } else {
-      ctx?.log(`Reusing cached sysroot for ${triple}...`);
+      ctx?.log("Reusing cached wasm32-wasip1 sysroot...");
     }
 
-    return promise;
+    return this.#sysroot;
   }
 
   async #compileFile(
     module: WebAssembly.Module,
     inputFile: FileData,
-    target: TargetSpec,ctx?: ConvertContext,
+    sysrootContents: Map<string, File | Directory>,ctx?: ConvertContext,
   ): Promise<Uint8Array> {
-    console.log("inside #compileFile",WebAssembly.Module.imports(module))
     const stdout: number[] = [];
     const stderr: number[] = [];
 
     const inputName =
-      inputFile.name.replaceAll("\\", "/").split("/").pop() ||
-      "input.rs";
-
-    const outputName = "out.bin";
+      inputFile.name.replaceAll("\\", "/").split("/").pop() || "input.rs";
+    const outputName = "out.wasm";
 
     const workContents = new Map<string, File | Directory>([
-      [
-        inputName,
-        new File(ownedBytes(inputFile.bytes)),
-      ],
+      [inputName, new File(ownedBytes(inputFile.bytes))],
     ]);
 
-   
+    const rootContents = new Map<string, File | Directory>([
+      ["work", new Directory(workContents)],
+      ["sysroot", new Directory(sysrootContents)],
+      ["tmp", new Directory(new Map())],
+    ]);
 
-    const sysrootContents = await this.#getSysroot(target.triple,ctx);
+    const stdoutLogger = createSeekableStdio(ctx, "debug", stdout);
+    const stderrLogger = createSeekableStdio(ctx, "error", stderr);
 
+    const farm = new WASIFarm(
+      new OpenFile(new File(new Uint8Array())),
+      stdoutLogger.fd,
+      stderrLogger.fd,
+      [new PreopenDirectory("/", rootContents)],
+      { allocator_size: 100 * 1024 * 1024 },
+    );
 
-    ctx?.log("Creating WASIFarm...");
+    const args = [
+      "rustc",
+      "--edition=2021",
+      "--target",
+      "wasm32-wasip1",
+      "--sysroot",
+      "/sysroot",
+      "-C",
+      "panic=abort",
+      "-O",
+      `/work/${inputName}`,
+      "-o",
+      `/work/${outputName}`,
+    ];
 
-const rootContents = new Map<string, File | Directory>([
-  ["work", new Directory(workContents)],
-  ["sysroot", new Directory(sysrootContents)],
-  ["tmp", new Directory(new Map())],
-]);
-const stdoutLogger = createSeekableStdio(ctx, "debug", stdout);
-const stderrLogger = createSeekableStdio(ctx, "error", stderr);
+    const worker = new Worker(rustWorkerUrl, { type: "module" });
 
-
-const farm = new WASIFarm(
-  new OpenFile(new File(new Uint8Array())),stdoutLogger.fd,stderrLogger.fd,
-  [new PreopenDirectory("/", rootContents)],
-  { allocator_size: 100 * 1024 * 1024 },
-);
-
-ctx?.log("After WASIFarm constructor");
-
-const args = [
-  "rustc",
-  "--edition=2021",
-  "--target",
-  target.triple,
-  "--sysroot",
-  "/sysroot",
-  "-C",
-  "panic=abort",
-  "-O",
-  `/work/${inputName}`,
-  "-o",
-  `/work/${outputName}`,
-];
-
-const worker = new Worker(
-  rustWorkerUrl,
-  { type: "module" },
-);
-let exitCode;
-
-try {
-
-  ctx?.log("before worker await (before rustc)");
-  exitCode = await new Promise<number>((resolve, reject) => {
-    const timer = setTimeout(() => {
-      reject(new Error("Rustc worker did not finish within 120 seconds"));
-    }, 120_000);
-
-    worker.onmessage = (event: MessageEvent) => {
-      ctx?.log(`[rust worker] ${JSON.stringify(event.data)}`);
-
-      if (event.data?.type === "done") {
-        clearTimeout(timer);
-        resolve(event.data.exitCode);
-      } else if (event.data?.type === "error") {
-        clearTimeout(timer);
-        reject(new Error(event.data.error));
-      }
-      // "stage" messages are diagnostic; keep waiting.
-    };
-
-    worker.onerror = (event) => {
-      clearTimeout(timer);
-      reject(
-        new Error(
-          `Rustc worker error: ${event.message} (${event.filename}:${event.lineno})`,
-        ),
-      );
-    };
-
-    worker.onmessageerror = () => {
-      clearTimeout(timer);
-      reject(new Error("Could not deserialize a message from the Rustc worker"));
-    };
-
-    ctx?.log("[rust] posting compile request to worker");
     try {
-      worker.postMessage({
-        wasiRef: farm.get_ref(),
-        module,
-        args,
+      const exitCode = await new Promise<number>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          reject(new Error("Rustc worker did not finish within 120 seconds"));
+        }, 120_000);
+
+        worker.onmessage = (event: MessageEvent) => {
+          ctx?.log(`[rust worker] ${JSON.stringify(event.data)}`);
+
+          if (event.data?.type === "done") {
+            clearTimeout(timer);
+            resolve(event.data.exitCode);
+          } else if (event.data?.type === "error") {
+            clearTimeout(timer);
+            reject(new Error(event.data.error));
+          }
+        };
+
+        worker.onerror = (event) => {
+          clearTimeout(timer);
+          reject(
+            new Error(
+              `Rustc worker error: ${event.message} (${event.filename}:${event.lineno})`,
+            ),
+          );
+        };
+
+        worker.onmessageerror = () => {
+          clearTimeout(timer);
+          reject(
+            new Error("Could not deserialize a message from the Rustc worker"),
+          );
+        };
+
+        try {
+          worker.postMessage({
+            wasiRef: farm.get_ref(),
+            module,
+            args,
+          });
+        } catch (error) {
+          clearTimeout(timer);
+          reject(error);
+        }
       });
-      ctx?.log("[rust] compile request posted");
-    } catch (error) {
-      clearTimeout(timer);
-      reject(error);
+
+      stdoutLogger.flush();
+      stderrLogger.flush();
+
+      if (exitCode !== 0) {
+        const diagnostics = decoder.decode(new Uint8Array(stderr));
+        throw new Error(
+          `rustc exited with code ${exitCode}:\n${
+            diagnostics || "No compiler diagnostics."
+          }`,
+        );
+      }
+
+      const output = workContents.get(outputName);
+      if (!(output instanceof File)) {
+        const diagnostics = decoder.decode(new Uint8Array(stderr));
+        throw new Error(
+          `rustc exited successfully but did not create /work/${outputName}:\n${
+            diagnostics || "No compiler diagnostics."
+          }`,
+        );
+      }
+
+      if (output.data.byteLength === 0) {
+        throw new Error("rustc produced an empty executable.");
+      }
+
+      return ownedBytes(output.data);
+    } finally {
+      worker.terminate();
     }
-  });
-  stdoutLogger.flush();
-  
-  stderrLogger.flush();
-  if (exitCode !== 0) {
-  const diagnostics = decoder.decode(new Uint8Array(stderr));
-  throw new Error(
-    `rustc exited with code ${exitCode}:\n${
-      diagnostics || "No compiler diagnostics."
-    }`,
-  );
-}
-
-const output = workContents.get(outputName);
-if (!(output instanceof File)) {
-  const diagnostics = decoder.decode(new Uint8Array(stderr));
-  throw new Error(
-    `rustc exited successfully but did not create /work/${outputName}:\n${
-      diagnostics || "No compiler diagnostics."
-    }`,
-  );
-}
-
-if (output.data.byteLength === 0) {
-  throw new Error("rustc produced an empty executable.");
-}
-
-return ownedBytes(output.data);
-
-
-  // Check exitCode and output file here.
-} finally {
-  worker.terminate();
   }
-}
 
   async doConvert(
     inputFiles: FileData[],
     _inputFormat: FileFormat,
-    outputFormat: FileFormat,
+    _outputFormat: FileFormat,
     ctx?: ConvertContext,
   ): Promise<FileData[]> {
-    const [key] = outputFormat.internal.split(":");
-    const target = TARGETS[key];
-
-    if (!target) {
-      throw new Error(
-        `Unsupported Rust output format: ${outputFormat.internal}`,
-      );
-    }
-
-    const module = await this.#getRustcModule(ctx);
-
-    // Load the target sysroot once and reuse it for subsequent files.
-    await this.#getSysroot(target.triple,ctx);
-
-    const outputFiles: FileData[] = [];
+    const [module, sysroot] = await Promise.all([
+      this.#getRustcModule(ctx),
+      this.#getSysroot(ctx),
+    ]);
+const outputFiles: FileData[] = [];
 
     for (const inputFile of inputFiles) {
       await ctx?.checkpoint();
 
-      const bytes = await this.#compileFile(
-        module,
-        inputFile,
-        target,ctx
-      );
+      const bytes = await this.#compileFile(module, inputFile, sysroot, ctx);
 
       await ctx?.checkpoint();
 
       outputFiles.push({
-        name: changeExt(
-          inputFile.name,
-          target.format.extension,
-        ),
+        name: changeExt(inputFile.name, Formats.WASM.extension),
         bytes: ownedBytes(bytes),
       });
     }
