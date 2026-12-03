@@ -23,17 +23,7 @@ import {
 } from "@oligami/browser_wasi_shim-threads";
 
 import rustcWasmUrl from "built/rust-wasm/rustc/rustc_opt.wasm?url";
-import rustThreadWorkerUrl from "./rust/rust-thread.worker.ts?worker&url";
 import rustWorkerUrl from "./rust/rustc-runner.worker.ts?worker&url";
-
-import worker_background_worker_url from
-  "../../node_modules/@oligami/browser_wasi_shim-threads/dist/worker_background_worker.min.js?url";
-
-const resolvedBackgroundWorkerUrl = new URL(
-  worker_background_worker_url,
-  import.meta.url,
-).href;
-
 
 
 type TargetKey = "wasm32-wasip1" | "x86_64-unknown-linux-musl";
@@ -398,31 +388,7 @@ let exitCode;
 
 try {
 
-    ctx?.log("before worker await (before rustc)");
-    
-
-    // const exitCode = await new Promise<number>((resolve, reject) => {
-    //   worker.onmessage = (event: MessageEvent<
-    //     { type: "done"; exitCode: number } |
-    //     { type: "error"; error: string }
-    //   >) => {
-    //     if (event.data.type === "done") resolve(event.data.exitCode);
-    //     else reject(new Error(event.data.error));
-    //   };
-
-    //   worker.onerror = (event) => reject(new Error(event.message));
-
-    //   worker.postMessage({
-    //     wasiRef: farm.get_ref(),
-    //     module,
-    //     args,
-    //     threadWorkerUrl: rustThreadWorkerUrl,
-    //     backgroundWorkerUrl,
-    //   });
-    // });
-
-    //  const worker = new Worker(rustWorkerUrl, { type: "module" });
-
+  ctx?.log("before worker await (before rustc)");
   exitCode = await new Promise<number>((resolve, reject) => {
     const timer = setTimeout(() => {
       reject(new Error("Rustc worker did not finish within 120 seconds"));
@@ -461,9 +427,6 @@ try {
         wasiRef: farm.get_ref(),
         module,
         args,
-        threadWorkerUrl: rustThreadWorkerUrl,
-        backgroundWorkerUrl: resolvedBackgroundWorkerUrl
-        // backgroundWorkerUrl,
       });
       ctx?.log("[rust] compile request posted");
     } catch (error) {
