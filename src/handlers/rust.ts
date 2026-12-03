@@ -20,12 +20,11 @@ import {
 
 import {
   WASIFarm,
-  WASIFarmAnimal,
 } from "@oligami/browser_wasi_shim-threads";
 
 import rustcWasmUrl from "built/rust-wasm/rustc/rustc_opt.wasm?url";
-import rustThreadWorkerUrl from "./rust-thread.worker.ts?worker&url";
-import rustWorkerUrl from "./rustc-runner.worker.ts?worker&url";
+import rustThreadWorkerUrl from "./rust/rust-thread.worker.ts?worker&url";
+import rustWorkerUrl from "./rust/rustc-runner.worker.ts?worker&url";
 
 import worker_background_worker_url from
   "../../node_modules/@oligami/browser_wasi_shim-threads/dist/worker_background_worker.min.js?url";

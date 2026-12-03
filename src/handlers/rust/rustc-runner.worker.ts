@@ -1,8 +1,6 @@
 import {
   WASIFarmAnimal,
 } from "@oligami/browser_wasi_shim-threads";
-// import backgroundWorkerUrl from
-//   "../../node_modules/@oligami/browser_wasi_shim-threads/dist/worker_background_worker.min.js?url";
 
 import rustThreadWorkerUrl from "./rust-thread.worker.ts?worker&url";
 
@@ -30,7 +28,7 @@ globalThis.onmessage = async (event: MessageEvent<Input>) => {
     });
 
     postStage("constructing WASIFarmAnimal");
-    animal = new WASIFarmAnimal(wasiRef, args, ["TMPDIR=/tmp", "TMP=/tmp", "TEMP=/tmp"], {
+    animal = new WASIFarmAnimal(wasiRef, args, [], {
       can_thread_spawn: true,
       thread_spawn_worker_url: new URL(
         rustThreadWorkerUrl,
@@ -39,7 +37,6 @@ globalThis.onmessage = async (event: MessageEvent<Input>) => {
       thread_spawn_wasm: module,
       share_memory: { memory },
     });
-    postStage("WASIFarmAnimal constructed");
 
     postStage("waiting for background worker");
     await animal.wait_worker_background_worker();
@@ -52,9 +49,21 @@ globalThis.onmessage = async (event: MessageEvent<Input>) => {
       wasi_snapshot_preview1: animal.wasiImport,
     });
     postStage("rustc module instantiated");
+    const { _start: start } = instance.exports;
+    if (!(memory instanceof WebAssembly.Memory) || typeof start !== "function") {
+      throw new Error(
+        "Not a WASI command module: it needs to export memory and _start.",
+      );
+    }
 
     postStage("starting rustc");
-    const exitCode = animal.start(instance);
+    const exitCode = animal.start({
+      exports: {
+        memory,
+        _start: () => start(),
+      },
+    });
+
     postStage(`rustc returned with exit code ${exitCode}`);
 
     globalThis.postMessage({ type: "done", exitCode });
