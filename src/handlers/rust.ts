@@ -192,25 +192,69 @@ async function loadSysroot(
 
   return dir;
 }
-function createLineLogger(
+function createSeekableStdio(
   ctx: ConvertContext | undefined,
   level: "debug" | "error",
   sink: number[],
-): ConsoleStdout {
+) {
   let pending = "";
 
-  return new ConsoleStdout((buffer) => {
+  const base = new ConsoleStdout((buffer) => {
     sink.push(...buffer);
-    if (!ctx) return;
-
     pending += decoder.decode(new Uint8Array(buffer), { stream: true });
+
     const lines = pending.split("\n");
     pending = lines.pop() ?? "";
 
     for (const line of lines) {
-      if (line.length > 0) ctx.log(line, level);
+      if (line.length > 0) ctx?.log(line, level);
     }
   });
+
+  // ConsoleStdout lacks fd_seek; stubbing it prevents WASI seek calls on stdout/stderr from crashing.
+(base as ConsoleStdout & {
+  fd_seek: (offset: bigint, whence: number) => { ret: number; offset: bigint };
+}).fd_seek = (_offset, _whence) => ({ ret: 0, offset: 0n });
+
+  const flush = () => {
+    pending += decoder.decode(new Uint8Array(), { stream: false });
+    if (pending.length > 0) {
+      ctx?.log(pending, level);
+      pending = "";
+    }
+  };
+
+  return { fd: base, flush };
+}
+
+function createLineLogger(
+  ctx: ConvertContext | undefined,
+  level: "debug" | "error",
+  sink: number[],
+) {
+  let pending = "";
+
+  const logger = new ConsoleStdout((buffer) => {
+    sink.push(...buffer);
+    pending += decoder.decode(new Uint8Array(buffer), { stream: true });
+
+    const lines = pending.split("\n");
+    pending = lines.pop() ?? "";
+
+    for (const line of lines) {
+      if (line.length > 0) ctx?.log(line, level);
+    }
+  });
+
+  const flush = () => {
+    pending += decoder.decode(new Uint8Array(), { stream: false });
+    if (pending.length > 0) {
+      ctx?.log(pending, level);
+      pending = "";
+    }
+  };
+
+  return { logger, flush };
 }
 
 class RustHandler implements FormatHandler {
@@ -301,17 +345,10 @@ class RustHandler implements FormatHandler {
       ],
     ]);
 
-    const workDirectory = new PreopenDirectory(
-      "/work",
-      workContents,
-    );
+   
 
     const sysrootContents = await this.#getSysroot(target.triple,ctx);
 
-    const sysrootDirectory = new PreopenDirectory(
-      "/sysroot",
-      sysrootContents,
-    );
 
     ctx?.log("Creating WASIFarm...");
 
@@ -320,11 +357,12 @@ const rootContents = new Map<string, File | Directory>([
   ["sysroot", new Directory(sysrootContents)],
   ["tmp", new Directory(new Map())],
 ]);
+const stdoutLogger = createSeekableStdio(ctx, "debug", stdout);
+const stderrLogger = createSeekableStdio(ctx, "error", stderr);
+
 
 const farm = new WASIFarm(
-  new OpenFile(new File(new Uint8Array())),
-  createLineLogger(ctx, "debug", stdout),
-  createLineLogger(ctx, "error", stderr),
+  new OpenFile(new File(new Uint8Array())),stdoutLogger.fd,stderrLogger.fd,
   [new PreopenDirectory("/", rootContents)],
   { allocator_size: 100 * 1024 * 1024 },
 );
@@ -400,6 +438,9 @@ try {
       reject(error);
     }
   });
+  stdoutLogger.flush();
+  
+  stderrLogger.flush();
   if (exitCode !== 0) {
   const diagnostics = decoder.decode(new Uint8Array(stderr));
   throw new Error(
